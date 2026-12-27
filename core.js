@@ -26,8 +26,8 @@ function prayers(d){const{lat,lng}=S.data.place,tz=-d.getTimezoneOffset()/60,rad
 function atHours(at,p){if(HM.test(at))return hrs(at);const m=/^(Fajr|Dhuhr|Asr|Maghrib|Isha)([+-]\d{1,3})?$/.exec(at);return m&&p?p[m[1]]+(+(m[2]||0))/60:null}
 
 // ---------- state
-const seed=()=>({name:'',greeting:'Hello',world:'islands',skin:'lagoon',accent:'',motion:'full',counts:true,prayers:false,place:{city:'New York',lat:40.71,lng:-74.01},wake:'07:00',sleep:'22:30',focus:'',habits:[],blocks:[],events:[],hub:[],areas:[]});
-const blank=()=>({ready:false,demo:false,step:0,draft:null,done:{},inbox:[],top3:[],log:{},reviews:{},goals:{},theme:'',plan:'week',n:0,chat:[],at:0,base:0,float:0,data:seed()});
+const seed=()=>({name:'',greeting:'Hello',world:'islands',skin:'lagoon',accent:'',motion:'full',counts:true,prayers:false,place:{city:'New York',lat:40.71,lng:-74.01},wake:'07:00',sleep:'22:30',focus:'',habits:[],blocks:[],events:[],reminders:[],hub:[],areas:[]});
+const blank=()=>({ready:false,demo:false,step:0,draft:null,done:{},inbox:[],top3:[],log:{},reviews:{},goals:{},miles:{},theme:'',plan:'week',n:0,chat:[],at:0,base:0,float:0,data:seed()});
 const pairs=(v,n,m,most)=>arr(v).filter(x=>Array.isArray(x)&&str(x[0],n)&&str(x[1],m)).map(x=>[str(x[0],n),str(x[1],m)]).slice(0,most);
 // an area's agent, the requests kept for it, its numbers and its coming-up notes; ex marks the ones that are still examples
 function extras(a){const p=Object.values(PRESETS).find(p=>p[0]===a.name);return{agent:str(a.agent,30)||'Helper',ask:(Array.isArray(a.ask)?a.ask:p?p[7]:[]).map(x=>str(x,200)).filter(Boolean).slice(0,6),stats:pairs(a.stats,24,18,4),next:pairs(a.next,18,80,6),ex:arr(a.ex).filter(k=>k==='stats'||k==='next')}}
@@ -46,6 +46,8 @@ function clean(raw){const r=obj(APP.upgrade?APP.upgrade(raw):raw),d=obj(r.data),
   const slot=b=>{b=obj(b);return id(b.id)&&AT.test(b.at)&&str(b.title,80)?{id:b.id,at:b.at,len:num(b.len,5,960,60),title:str(b.title,80),area:ok(b.area)?b.area:''}:null};
   s.blocks=arr(d.blocks).map(b=>{const x=slot(b);if(!x)return null;x.days=[...new Set(arr(b.days).filter(n=>Number.isInteger(n)&&n>=0&&n<7))];x.skip=arr(b.skip).filter(k=>DAY.test(k)).slice(-60);return x.days.length?x:null}).filter(Boolean).slice(0,60);
   s.events=arr(d.events).map(b=>{const x=slot(b);if(!x||!DAY.test(b.date||''))return null;x.date=b.date;if(id(b.task))x.task=b.task;return x}).filter(Boolean).slice(-1500);
+  const old=dkey(plus(new Date(),-7));s.reminders=arr(d.reminders).map(x=>{x=obj(x);const days=[...new Set(arr(x.days).filter(n=>Number.isInteger(n)&&n>=0&&n<7))].sort();return id(x.id)&&str(x.text,120)&&HM.test(x.at)&&(days.length||DAY.test(x.date||'')&&x.date>=old)?{id:x.id,text:str(x.text,120),at:x.at,date:days.length?'':x.date,days}:null}).filter(Boolean).slice(0,40);
+  for(const[k,v]of Object.entries(obj(r.miles)))if(id(k)&&DAY.test(v))o.miles[k]=v;
   o.ready=r.ready===true&&s.areas.length>0;o.demo=r.demo===true;o.step=num(r.step,0,5,0);o.draft=r.draft&&!o.ready?obj(r.draft):null;
   for(const[k,v]of Object.entries(obj(r.done)))if(id(k)&&DAY.test(v))o.done[k]=v;
   for(const[k,v]of Object.entries(obj(r.log)))if(DAY.test(k)){const h={};for(const[i,x]of Object.entries(obj(obj(v).h)))if(id(i)&&x)h[i]=1;o.log[k]={h,mood:num(v.mood,1,5,0),energy:num(v.energy,1,5,0),win:str(v.win,300)||'',better:str(v.better,300)||''}}
@@ -60,7 +62,7 @@ try{const t=localStorage.getItem(KEY);if(t){const r=JSON.parse(t);S=clean(r);if(
 const fresh=()=>APP.seed?clean(APP.seed()):blank(); // the template opens the first questions, a personal copy its own setup
 if(!S.ready&&APP.seed)S=fresh();
 const keep=()=>{try{localStorage.setItem(KEY,JSON.stringify(S));LOCAL=true}catch(e){LOCAL=false}};
-const save=()=>{if(DRY)return;if(S.ready&&!S.demo)S.at=Date.now();keep();if(typeof cloudPush==='function')cloudPush()};
+const save=()=>{if(DRY)return;if(S.ready&&!S.demo){S.at=Date.now();award()}keep();if(typeof cloudPush==='function')cloudPush();dispatchEvent(new Event('saved'))};
 
 const areas=()=>S.data.areas,A=id=>S.data.areas.find(a=>a.id===id),skin=()=>SKINS[S.data.skin];
 // the northern lights are a night theme unless light is chosen
@@ -77,6 +79,17 @@ const lush=a=>Math.min(6,Math.ceil(care(a,28)/3));
 // a daily habit counts days in a row; a "4 times a week" habit counts weeks that met the goal. Today or this week never breaks it early.
 function streak(h,today=new Date()){let n=0;if(h.goal>=7){let d=today;if(!kept(h,dkey(d)))d=plus(d,-1);while(kept(h,dkey(d))){n++;d=plus(d,-1)}return n}
   const met=m=>[0,1,2,3,4,5,6].filter(i=>kept(h,dkey(plus(m,i)))).length>=h.goal;let m=monday(today);if(met(m))n++;m=plus(m,-7);while(met(m)){n++;m=plus(m,-7)}return n}
+
+// ---------- reminders: once on a date, or on days of the week
+function remTimes(n=30,now=new Date()){const out=[];for(const r of S.data.reminders)for(let i=0;i<=n;i++){const d=plus(now,i);if(r.days.length?!r.days.includes(d.getDay()):r.date!==dkey(d))continue;const[h,m]=r.at.split(':');const t=new Date(d.getFullYear(),d.getMonth(),d.getDate(),+h,+m);if(t>now)out.push({t:Math.floor(t/6e4),text:r.text})}return out.sort((a,b)=>a.t-b.t).slice(0,200)}
+const remWhen=r=>{const k=dkey(),t=clock(hrs(r.at)),n=r.days.length;return(n===7?'Every day':n===5&&!r.days.includes(0)&&!r.days.includes(6)?'Weekdays':n?r.days.map(d=>['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][d]).join(', '):r.date===k?'Today':r.date===dkey(plus(new Date(),1))?'Tomorrow':say(pday(r.date),{weekday:'short',month:'short',day:'numeric'}))+', '+t};
+
+// ---------- milestones: worked out from what was done, then kept, so deleting a task never takes one away
+const doneN=()=>Object.keys(S.done).length,activeDays=()=>new Set([...Object.values(S.done),...Object.keys(S.log).filter(k=>Object.keys(S.log[k].h).length||S.log[k].mood||S.log[k].win)]).size;
+const bestRun=()=>{let b=0;for(const h of S.data.habits)if(h.goal>=7)b=Math.max(b,streak(h));return b},reviewsN=()=>Object.values(S.reviews).filter(r=>r.went||r.hard||r.next).length;
+const MILES=[['first','First step','Finish your first task','sapling',1,doneN],['days3','Showing up','Use the app on 3 days','boat',3,activeDays],['ten','Ten down','Finish 10 tasks','camp',10,doneN],['checkins','Honest look','Check in 7 times','garden',7,()=>Object.values(S.log).filter(l=>l.mood).length],['run7','Seven in a row','Keep a daily habit for 7 days','mill',7,bestRun],['review','Looking back','Write your first weekly review','school',1,reviewsN],['goals','Pointed somewhere','Set a goal for every area','hub',()=>areas().length,()=>areas().filter(a=>S.goals[a.id]).length],['balance','Whole life','Care for every area within 2 weeks','tree',()=>areas().length,()=>areas().filter(a=>care(a,14)).length],['lush','Full bloom','Grow one island all the way','home',6,()=>Math.max(0,...areas().map(lush))],['days21','Three weeks in','Use the app on 21 days','ship',21,activeDays],['fifty','Fifty done','Finish 50 tasks','towers',50,doneN],['run30','Thirty in a row','Keep a daily habit for 30 days','hill',30,bestRun],['reviews8','Two months of Sundays','Write 8 weekly reviews','stage',8,reviewsN],['hundred','One hundred','Finish 100 tasks','market',100,doneN]];
+const mileOf=m=>{const g=typeof m[4]==='function'?m[4]():m[4];return[Math.min(g,m[5]()),g]};
+function award(){const got=MILES.filter(m=>{if(S.miles[m[0]])return false;const[n,g]=mileOf(m);return g>0&&n>=g});if(!got.length)return;got.forEach(m=>S.miles[m[0]]=dkey());if(typeof mileToast==='function')mileToast(got)}
 
 // ---------- the day
 function dayPlan(d){const k=dkey(d),w=d.getDay(),p=S.data.prayers?prayers(d):null,row=(b,kind)=>({t:atHours(b.at,p),len:b.len,title:b.title,area:b.area,id:b.id,kind,task:b.task});
@@ -146,6 +159,9 @@ const OPS={
   need(bl.length||o.clear===true,'no usable blocks given');d.blocks=bl;return`Weekly rhythm: ${bl.length} blocks`},
  add_event(o,d){const at=String(o.at||'').replace(/\s/g,'');need(DAY.test(o.date||'')&&AT.test(at),'an event needs a date and a time');const t=o.task?taskOf(o.task):null,title=str(o.title,80)||(t&&t.t.slice(0,80));need(title,'an event needs a title');
   const e={id:newId('e'),date:o.date,at,len:num(o.minutes,5,960,t?t.min:60),title,area:A(o.area)?o.area:t?t.a.id:''};if(t)e.task=t.id;d.events.push(e);return`${say(pday(o.date),{weekday:'short',month:'short',day:'numeric'})}: ${title}`},
+ add_block(o,d){const days=[...new Set(arr(o.days).filter(x=>Number.isInteger(x)&&x>=0&&x<7))],at=String(o.at||'').replace(/\s/g,''),title=str(o.title,80);need(days.length&&title&&AT.test(at),'a weekly entry needs days, a time and a title');need(d.blocks.length<60,'60 weekly entries is the limit');d.blocks.push({id:newId('b'),days,at,len:num(o.minutes,5,960,60),title,area:A(o.area)?o.area:'',skip:[]});return`Every week: ${title}`},
+ remind(o,d){const text=str(o.text,120),at=String(o.at||''),days=[...new Set(arr(o.days).filter(x=>Number.isInteger(x)&&x>=0&&x<7))].sort(),old=d.reminders.find(r=>r.id===o.id);need(text&&HM.test(at)&&(days.length||DAY.test(o.date||'')),'a reminder needs words, a time and a day');need(old||d.reminders.length<40,'40 reminders is the limit');const r={id:old?old.id:newId('r'),text,at,date:days.length?'':o.date,days};if(old)Object.assign(old,r);else d.reminders.push(r);return`Reminder, ${remWhen(r)}: ${text}`},
+ remove_reminder(o,d){const r=d.reminders.find(r=>r.id===o.id);need(r,'that reminder was not found');d.reminders=d.reminders.filter(x=>x!==r);return'Removed the reminder: '+r.text},
  remove_event(o,d){const e=d.events.find(e=>e.id===o.id);need(e,'that event was not found');d.events=d.events.filter(x=>x!==e);return'Removed from the calendar: '+e.title},
  plan_day(o){const k=DAY.test(o.date||'')?o.date:dkey(),r=planDay(k);need(r.out.length,r.left.length?'no free time left that day':'nothing to place that day');return`Planned ${r.out.length} task${r.out.length>1?'s':''}`+(r.left.length?`; ${r.left.length} did not fit`:'')},
  hours(o,d){need(HM.test(o.wake||'')||HM.test(o.sleep||''),'give a wake or sleep time');if(HM.test(o.wake||''))d.wake=o.wake;if(HM.test(o.sleep||''))d.sleep=o.sleep;return`Day runs ${clock(hrs(d.wake))} to ${clock(hrs(d.sleep))}`},
